@@ -1,6 +1,7 @@
 package com.nuviosmartplus.tv
 
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,11 +38,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -50,7 +56,7 @@ private const val DemoUri = "asset:///paisagens.mp4"
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun DemoPlayer(title: String, onBack: () -> Unit) {
+internal fun SmartPlayer(title: String, onBack: () -> Unit, source: PlaybackSource? = null) {
     val context = LocalContext.current
     val playFocus = remember { FocusRequester() }
 
@@ -60,11 +66,18 @@ internal fun DemoPlayer(title: String, onBack: () -> Unit) {
     var wantsPlay by remember { mutableStateOf(true) }
     var playbackState by remember { mutableStateOf(Player.STATE_IDLE) }
     var failed by remember { mutableStateOf(false) }
+    var subtitleTracks by remember {
+        mutableStateOf<List<Pair<TrackSelectionOverride, String>>>(emptyList())
+    }
+    var selectedSubtitle by remember { mutableStateOf(-1) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
 
-    LifecycleStartEffect(Unit) {
+    LifecycleStartEffect(source?.id) {
+        val http = DefaultHttpDataSource.Factory().apply { source?.userAgent?.let(::setUserAgent) }
+        val dataSource = DefaultDataSource.Factory(context, http)
         val instance = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
@@ -76,14 +89,37 @@ internal fun DemoPlayer(title: String, onBack: () -> Unit) {
                 failed = player.playerError != null
                 position = player.currentPosition
                 duration = player.duration.coerceAtLeast(0L)
+                if (events.contains(Player.EVENT_TRACKS_CHANGED)) {
+                    subtitleTracks = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                        .flatMap { group ->
+                            (0 until group.length).filter(group::isTrackSupported).map { index ->
+                                val format = group.getTrackFormat(index)
+                                val title = format.label ?: format.language ?: "Faixa ${index + 1}"
+                                TrackSelectionOverride(group.mediaTrackGroup, index) to title
+                            }
+                        }
+                }
             }
         }
 
+        selectedSubtitle = -1
+        instance.trackSelectionParameters = instance.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
         instance.addListener(listener)
-        instance.setMediaItem(
-            MediaItem.Builder().setUri(DemoUri).setMimeType(MimeTypes.VIDEO_MP4).build(),
-            resumePosition,
-        )
+        val media = MediaItem.Builder().setUri(source?.url ?: DemoUri)
+        if (source == null) media.setMimeType(MimeTypes.VIDEO_MP4)
+        if (source?.hls == true) media.setMimeType(MimeTypes.APPLICATION_M3U8)
+        media.setSubtitleConfigurations(source?.subtitles.orEmpty().distinctBy(PlaybackSubtitle::url).map { track ->
+            val uri = Uri.parse(track.url)
+            val mime = if (uri.path.orEmpty().endsWith(".srt", ignoreCase = true)) {
+                MimeTypes.APPLICATION_SUBRIP
+            } else {
+                MimeTypes.TEXT_VTT
+            }
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setLanguage(track.language).build()
+        })
+        instance.setMediaItem(media.build(), resumePosition)
         instance.playWhenReady = resumePlaying
         instance.prepare()
         player = instance
@@ -195,6 +231,21 @@ internal fun DemoPlayer(title: String, onBack: () -> Unit) {
                     },
                 )
                 TvButton(stringResource(R.string.skip_forward), { activePlayer?.seekForward() })
+                if (subtitleTracks.isNotEmpty()) {
+                    val name = subtitleTracks.getOrNull(selectedSubtitle)?.second ?: "Off"
+                    TvButton("Legendas · $name", {
+                        selectedSubtitle = if (selectedSubtitle + 1 < subtitleTracks.size) selectedSubtitle + 1 else -1
+                        activePlayer?.let {
+                            val selection = it.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, selectedSubtitle == -1)
+                            subtitleTracks.getOrNull(selectedSubtitle)?.let { track ->
+                                selection.setOverrideForType(track.first)
+                            }
+                            it.trackSelectionParameters = selection.build()
+                        }
+                    })
+                }
                 TvButton(stringResource(R.string.go_back), onBack)
             }
         }

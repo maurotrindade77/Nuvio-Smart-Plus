@@ -1,0 +1,172 @@
+name: Android TV ARMv7
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'release/v*-tcl-test*'
+    tags:
+      - 'v*-tcl-test*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-${{ github.ref }}
+
+jobs:
+  signing-config:
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir a configuração da assinatura no Actions
+        shell: bash
+        env:
+          SMART_PLUS_KEYSTORE_BASE64: ${{ secrets.SMART_PLUS_KEYSTORE_BASE64 }}
+          SMART_PLUS_KEYSTORE_PASSWORD: ${{ secrets.SMART_PLUS_KEYSTORE_PASSWORD }}
+          SMART_PLUS_KEY_ALIAS: ${{ secrets.SMART_PLUS_KEY_ALIAS }}
+          SMART_PLUS_KEY_PASSWORD: ${{ secrets.SMART_PLUS_KEY_PASSWORD }}
+          SMART_PLUS_SIGNING_CERT_SHA256: ${{ vars.SMART_PLUS_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in SMART_PLUS_KEYSTORE_BASE64 SMART_PLUS_KEYSTORE_PASSWORD SMART_PLUS_KEY_ALIAS SMART_PLUS_KEY_PASSWORD SMART_PLUS_SIGNING_CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Falta configurar $name no GitHub Actions."
+              missing=1
+            fi
+          done
+          [[ "$missing" == 0 ]]
+
+  build:
+    needs: signing-config
+    if: ${{ !cancelled() && (needs.signing-config.result == 'success' || needs.signing-config.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - name: Compilar e verificar
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Eq '^[[:space:]]*abiFilters \+= "armeabi-v7a"[[:space:]]*$' app/build.gradle.kts
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+          python3 .github/scripts/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+        with:
+          name: apk-unsigned-armv7
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unsigned-armv7
+      - name: Assinar e verificar o APK de teste
+        id: apk
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.SMART_PLUS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SMART_PLUS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SMART_PLUS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SMART_PLUS_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.SMART_PLUS_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Falta configurar SMART_PLUS_KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Falta configurar SMART_PLUS_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Falta configurar SMART_PLUS_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Falta configurar SMART_PLUS_KEY_PASSWORD}"
+          : "${EXPECTED_CERT:?Falta configurar SMART_PLUS_SIGNING_CERT_SHA256}"
+          umask 077
+          keystore="$(mktemp)"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+          unset KEYSTORE_B64
+
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$build_tools/apksigner" ]]; then
+            sdkmanager "build-tools;35.0.0"
+          fi
+          tag="${GITHUB_REF_NAME#release/}"
+          apk="Nuvio-Smart-Plus-$tag-armeabi-v7a.apk"
+          "$build_tools/zipalign" -f 4 app-release-unsigned.apk aligned.apk
+          "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" aligned.apk
+          signature="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signature")"
+          expected="$(tr -d ':' <<< "$EXPECTED_CERT" | tr '[:upper:]' '[:lower:]')"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]] || {
+            echo 'O certificado diverge da identidade de teste configurada.' >&2
+            exit 1
+          }
+          "$build_tools/zipalign" -c 4 "$apk"
+          python3 .github/scripts/verify_apk.py "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar a pré-release verificada
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#release/}"
+          if [[ "$GITHUB_REF_TYPE" == branch ]] && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
+          fi
+          git fetch --no-tags origin "refs/tags/$tag"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]]
+          if existing="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            [[ "$existing" == true ]]
+          else
+            gh release create "$tag" --verify-tag --prerelease --draft --title "$tag" --notes ""
+          fi
+          {
+            echo "APK assinado para Android TV e Google TV, exclusivamente armeabi-v7a."
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo "SHA-256: $(cut -d ' ' -f 1 "$APK.sha256")"
+            echo "Actions: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > release-notes.md
+          gh release upload "$tag" "$APK" "$APK.sha256" --clobber
+          mkdir verified
+          gh release download "$tag" --pattern "$APK" --dir verified
+          (cd verified && sha256sum --check "../$APK.sha256")
+          gh release edit "$tag" --prerelease --draft=false --notes-file release-notes.md
+          {
+            cat release-notes.md
+            echo
+            echo "APK: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$APK"
+          } >> "$GITHUB_STEP_SUMMARY"
