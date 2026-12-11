@@ -14,7 +14,7 @@ A partir da raiz do repositório, rode o Gradle Wrapper. A primeira compilação
 ./gradlew :app:assembleDebug :app:lintDebug
 ```
 
-No Windows, use `gradlew.bat` em vez de `./gradlew`. O APK fica em `app/build/outputs/apk/debug/app-debug.apk`. Ele inclui a biblioteca nativa do AndroidX para `armeabi-v7a`, `arm64-v8a`, `x86` e `x86_64`.
+No Windows, use `gradlew.bat` em vez de `./gradlew`. O APK fica em `app/build/outputs/apk/debug/app-debug.apk`. O APK é compilado exclusivamente para `armeabi-v7a` (ARMv7, 32 bits), incluindo a biblioteca nativa do AndroidX.
 
 ## Instalar na TCL P755
 
