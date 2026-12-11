@@ -46,11 +46,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import java.io.IOException
 
 private const val DemoUri = "asset:///paisagens.mp4"
 
@@ -74,8 +76,17 @@ internal fun SmartPlayer(title: String, onBack: () -> Unit, source: PlaybackSour
     var duration by remember { mutableLongStateOf(0L) }
 
     LifecycleStartEffect(source?.id) {
-        val http = DefaultHttpDataSource.Factory().apply { source?.userAgent?.let(::setUserAgent) }
-        val dataSource = DefaultDataSource.Factory(context, http)
+        val dataSource = if (source == null) {
+            DefaultDataSource.Factory(context)
+        } else {
+            val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
+            source.userAgent?.let(http::setUserAgent)
+            ResolvingDataSource.Factory(http) { request ->
+                // The playlist can reference segments, keys, and subtitle files by their own URLs.
+                if (httpsUri(request.uri.toString()) == null) throw IOException("HTTPS necessário")
+                request
+            }
+        }
         val instance = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)

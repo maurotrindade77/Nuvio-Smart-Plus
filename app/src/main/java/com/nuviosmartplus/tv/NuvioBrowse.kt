@@ -1,6 +1,7 @@
 package com.nuviosmartplus.tv
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Text
@@ -162,6 +164,8 @@ private fun CatalogShelf(
                     modifier = modifier.width(138.dp),
                     colors = CardDefaults.colors(containerColor = Panel, focusedContainerColor = Mint,
                         focusedContentColor = Ink, contentColor = Paper),
+                    shape = CardDefaults.shape(shape),
+                    border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Mint), shape = shape)),
                     scale = CardDefaults.scale(focusedScale = 1f),
                 ) {
                     if (title.poster != null) {
@@ -206,6 +210,7 @@ private fun AddonDetails(
 ) {
     var details by remember { mutableStateOf<TitleDetails?>(null) }
     var episode by remember { mutableStateOf<AddonEpisode?>(null) }
+    var lastEpisodeId by remember { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastSource by remember { mutableStateOf<String?>(null) }
     var sources by remember { mutableStateOf<SourceResult?>(null) }
@@ -244,7 +249,7 @@ private fun AddonDetails(
 
     val available = sources?.sources.orEmpty()
     val preferredSource = available.firstOrNull { it.id == lastSource }
-    val firstEpisode = details?.episodes.orEmpty().firstOrNull()
+    val preferredEpisode = details?.episodes.orEmpty().firstOrNull { it.id == lastEpisodeId }
     TvPage(episode?.let { "${title.name} · ${it.name}" } ?: title.name) {
         (details?.description ?: title.description)?.let { description ->
             Text(description, color = Muted, maxLines = 5, overflow = TextOverflow.Ellipsis)
@@ -259,8 +264,9 @@ private fun AddonDetails(
             details?.episodes.orEmpty().forEach { item ->
                 TvButton(item.name, {
                     sources = null
+                    lastEpisodeId = item.id
                     episode = item
-                }, if (item == firstEpisode) Modifier.focusRequester(preferredFocus) else Modifier)
+                }, if (item == preferredEpisode) Modifier.focusRequester(preferredFocus) else Modifier)
             }
             if (details?.episodes?.isEmpty() == true && !syncing) Status("Nenhum addon retornou episódios.")
         } else {
@@ -277,9 +283,9 @@ private fun AddonDetails(
             }
         }
     }
-    LaunchedEffect(playing, contentId) {
+    LaunchedEffect(playing, contentId, preferredSource?.id, preferredEpisode?.id) {
         if (playing == null) {
-            if (preferredSource != null || (contentId == null && firstEpisode != null)) {
+            if (preferredSource != null || (contentId == null && preferredEpisode != null)) {
                 preferredFocus.requestFocus()
             } else {
                 backFocus.requestFocus()

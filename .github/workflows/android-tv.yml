@@ -40,8 +40,6 @@ jobs:
           [[ "$missing" == 0 ]]
 
   build:
-    needs: signing-config
-    if: ${{ !cancelled() && (needs.signing-config.result == 'success' || needs.signing-config.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -64,7 +62,9 @@ jobs:
             sdkmanager "platforms;android-35" "build-tools;35.0.0"
           fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
-          python3 .github/scripts/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+          python3 .github/scripts/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk \
+            --require-native libandroidx.graphics.path.so
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
         with:
@@ -72,10 +72,11 @@ jobs:
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   publish:
     if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
-    needs: build
+    needs: [build, signing-config]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -118,6 +119,7 @@ jobs:
             sdkmanager "build-tools;35.0.0"
           fi
           tag="${GITHUB_REF_NAME#release/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-tcl-test(\.[0-9]+)?$ ]]
           apk="Nuvio-Smart-Plus-$tag-armeabi-v7a.apk"
           "$build_tools/zipalign" -f 4 app-release-unsigned.apk aligned.apk
           "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
@@ -130,7 +132,11 @@ jobs:
             exit 1
           }
           "$build_tools/zipalign" -c 4 "$apk"
-          python3 .github/scripts/verify_apk.py "$apk"
+          python3 .github/scripts/verify_apk.py "$apk" --require-native libandroidx.graphics.path.so
+          badging="$("$build_tools/aapt2" dump badging "$apk")"
+          grep -q "^package: name='com.nuviosmartplus.tv'" <<< "$badging"
+          grep -q '^leanback-launchable-activity:' <<< "$badging"
+          if grep -q '^application-debuggable' <<< "$badging"; then exit 1; fi
           sha256sum "$apk" > "$apk.sha256"
           echo "file=$apk" >> "$GITHUB_OUTPUT"
 
@@ -165,8 +171,13 @@ jobs:
           gh release download "$tag" --pattern "$APK" --dir verified
           (cd verified && sha256sum --check "../$APK.sha256")
           gh release edit "$tag" --prerelease --draft=false --notes-file release-notes.md
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$APK"
+          mkdir published
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            --retry-delay 2 --output "published/$APK" "$url"
+          (cd published && sha256sum --check "../$APK.sha256")
           {
             cat release-notes.md
             echo
-            echo "APK: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$APK"
+            echo "APK: $url"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,5 @@
 package com.nuviosmartplus.tv
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +31,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -111,7 +115,7 @@ internal fun NuvioExperience() {
                 }
             }
         }
-        profile == null -> ProfilePage(account, busy, message, expired, signOut) {
+        profile == null -> ProfilePage(account, busy, message, expired, signOut, onDemo = { demo = true }) {
             message = null
             profile = it
         }
@@ -170,6 +174,7 @@ private fun AccountField(
     onSubmit: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(10.dp)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(label, color = Muted, fontSize = 14.sp)
@@ -177,7 +182,12 @@ private fun AccountField(
             value = value,
             onValueChange = onChange,
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
-                .focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                .focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (event.key != Key.DirectionCenter || busy) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyUp) keyboard?.show()
+                    true
+                },
             readOnly = busy,
             singleLine = true,
             textStyle = TextStyle(color = Paper, fontSize = 18.sp),
@@ -203,6 +213,7 @@ private fun ProfilePage(
     message: String?,
     onExpired: () -> Unit,
     onSignOut: () -> Unit,
+    onDemo: () -> Unit,
     onChoose: (NuvioProfile) -> Unit,
 ) {
     var profiles by remember { mutableStateOf<List<NuvioProfile>?>(null) }
@@ -210,7 +221,6 @@ private fun ProfilePage(
     var refresh by remember { mutableStateOf(0) }
     val actionFocus = remember { FocusRequester() }
     val firstProfile = profiles?.firstOrNull { !it.pinEnabled }
-    BackHandler(!busy) { onSignOut() }
 
     LaunchedEffect(refresh) {
         error = null
@@ -239,6 +249,7 @@ private fun ProfilePage(
             TvButton("Tentar novamente", { refresh++ })
         }
         message?.let { Status(it) }
+        TvButton("Abrir demonstração", { if (!busy) onDemo() })
         TvButton(
             if (busy) "Saindo…" else "Sair da conta", onSignOut,
             if (firstProfile == null) Modifier.focusRequester(actionFocus) else Modifier,

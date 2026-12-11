@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
+import java.util.UUID
 
 internal data class CatalogRow(val key: String, val label: String, val titles: List<AddonTitle>)
 internal data class AddonTitle(
@@ -210,17 +211,30 @@ internal fun parseStreams(addon: NuvioAddon, json: JSONObject): List<PlaybackSou
     json.array("streams").objects().mapIndexedNotNull { index, item ->
         val url = httpsUri(item.nonEmpty("url")) ?: return@mapIndexedNotNull null
         val description = item.nonEmpty("name") ?: item.nonEmpty("title") ?: "Fonte ${index + 1}"
-        val headers = item.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
-        val userAgent = headers?.nonEmpty("User-Agent") ?: headers?.nonEmpty("user-agent")
+        val proxyHeaders = item.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")
+        val requestHeaders = proxyHeaders?.optJSONObject("request")
+        val keys = requestHeaders?.keys()?.asSequence()?.toList().orEmpty()
+        if (keys.size > 1 || keys.any { !it.equals("User-Agent", ignoreCase = true) } ||
+            (proxyHeaders?.optJSONObject("response")?.length() ?: 0) > 0
+        ) return@mapIndexedNotNull null
+        val userAgent = keys.singleOrNull()?.let { key ->
+            requestHeaders?.nonEmpty(key)?.takeIf { value ->
+                value.length <= 256 && value.all { it in ' '..'~' }
+            } ?: return@mapIndexedNotNull null
+        }
+        val mimeType = item.nonEmpty("mimeType")?.substringBefore(';')?.trim()?.lowercase()
+        val isHls = mimeType == "application/vnd.apple.mpegurl" || mimeType == "application/x-mpegurl" ||
+            url.path.endsWith(".m3u8", ignoreCase = true)
+        val sourceKey = UUID.nameUUIDFromBytes("$url\n$userAgent".toByteArray(Charsets.UTF_8))
         PlaybackSource(
-            id = "${addon.id}:$index",
+            id = "${addon.id}:$sourceKey",
             label = "${addon.name} · ${description.lineSequence().first().take(100)}",
             url = url.toString(),
-            hls = url.path.endsWith(".m3u8", ignoreCase = true),
-            userAgent = userAgent?.take(256)?.takeIf { value -> value.all { it in ' '..'~' } },
+            hls = isHls,
+            userAgent = userAgent,
             subtitles = parseSubtitles(item),
         )
-    }
+    }.distinctBy(PlaybackSource::id)
 
 private fun parseSubtitles(item: JSONObject): List<PlaybackSubtitle> =
     item.array("subtitles").objects().mapNotNull {

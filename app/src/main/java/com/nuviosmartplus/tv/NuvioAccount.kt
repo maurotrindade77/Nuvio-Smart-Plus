@@ -60,7 +60,7 @@ internal class NuvioAccount(context: Context) {
 
     suspend fun profiles(): List<NuvioProfile> {
         val response = authenticated { signedIn ->
-            apiRequest("/rest/v1/rpc/sync_pull_profiles", signedIn.access, JSONObject())
+            apiRequest("/rest/v1/rpc/sync_pull_profiles", signedIn.access, method = "POST")
         }
         return parseProfiles(JSONArray(response))
     }
@@ -225,28 +225,34 @@ private class SessionStore(context: Context) {
     }
 }
 
-private fun apiRequest(path: String, token: String? = null, body: JSONObject? = null): String {
+private fun apiRequest(
+    path: String,
+    token: String? = null,
+    body: JSONObject? = null,
+    method: String = if (body == null) "GET" else "POST",
+): String {
     val headers = buildMap {
         put("apikey", PublishableKey)
         if (token != null) put("Authorization", "Bearer $token")
     }
-    return fetchJson(URI.create(Api + path), headers, body)
+    return fetchJson(URI.create(Api + path), headers, body, method)
 }
 
 internal fun fetchJson(
     url: URI,
     headers: Map<String, String> = emptyMap(),
     body: JSONObject? = null,
+    method: String = if (body == null) "GET" else "POST",
 ): String {
     val connection = url.toURL().openConnection() as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 5_000
         connection.readTimeout = 7_000
+        connection.requestMethod = method
         connection.setRequestProperty("Accept", "application/json")
         headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         if (body != null) {
-            connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }

@@ -63,6 +63,36 @@ class AddonContractTest {
     }
 
     @Test
+    fun identifiesOpaqueHlsAndFiltersUnsupportedProxyHeaders() {
+        val sources = parseStreams(addon, JSONObject("""
+            {"streams":[
+              {"url":"https://video.example/playlist?id=42","mimeType":"application/x-mpegURL; charset=utf-8",
+               "behaviorHints":{"proxyHeaders":{"request":{"USER-AGENT":"Nuvio Test"}}}},
+              {"url":"https://video.example/file.mp4",
+               "behaviorHints":{"proxyHeaders":{"request":{"Referer":"https://addon.example"}}}},
+              {"url":"https://video.example/other.mp4",
+               "behaviorHints":{"proxyHeaders":{"request":{"Cookie":"ignored","User-Agent":"ignored"}}}},
+              {"url":"https://video.example/third.mp4",
+               "behaviorHints":{"proxyHeaders":{"response":{"Content-Type":"video/mp4"}}}}
+            ]}
+        """.trimIndent()))
+        assertTrue(sources.single().hls)
+        assertEquals("Nuvio Test", sources.single().userAgent)
+    }
+
+    @Test
+    fun sourceIdentitySurvivesOrderingAndRemovesDuplicates() {
+        fun ids(vararg paths: String): Map<String, String> {
+            val streams = JSONArray()
+            paths.forEach { path -> streams.put(JSONObject().put("url", "https://video.example/$path")) }
+            return parseStreams(addon, JSONObject().put("streams", streams)).associate { it.url to it.id }
+        }
+        val urls = JSONObject("""{"streams":[{"url":"https://video.example/a.mp4"},{"url":"https://video.example/a.mp4"}]}""")
+        assertEquals(1, parseStreams(addon, urls).size)
+        assertEquals(ids("a.mp4", "b.m3u8"), ids("b.m3u8", "a.mp4"))
+    }
+
+    @Test
     fun profileParsingPreservesProtectedAndSharedProfiles() {
         val profiles = parseProfiles(JSONArray("""
             [
