@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nuvio Smart Plus</string>
+    <string name="catalog_heading">Títulos em destaque</string>
+    <string name="catalog_intro">Escolha uma paisagem para explorar.</string>
+    <string name="catalog_hint">Use as setas para navegar e OK para abrir.</string>
+    <string name="demo_metadata">Demonstração • 30 s • 720p</string>
+    <string name="play_demo">Reproduzir demonstração</string>
+    <string name="go_back">Voltar</string>
+    <string name="skip_back">−10 s</string>
+    <string name="skip_forward">+10 s</string>
+    <string name="play">Reproduzir</string>
+    <string name="pause">Pausar</string>
+    <string name="replay">Rever</string>
+    <string name="retry">Tentar novamente</string>
+    <string name="loading_video">Carregando vídeo…</string>
+    <string name="video_error">Falha ao reproduzir o vídeo.</string>
+    <string name="title_aurora">Horizonte Polar</string>
+    <string name="description_aurora">Luzes verdes cruzam o céu sobre uma cadeia de montanhas. Uma animação de trinta segundos percorre esta e outras paisagens imaginárias.</string>
+    <string name="title_dunes">Mar de Areia</string>
+    <string name="description_dunes">Dunas de cobre ganham contornos ao pôr do sol. Esta é uma das três paisagens da animação de demonstração.</string>
+    <string name="title_coast">Litoral Silencioso</string>
+    <string name="description_coast">O azul da noite se espalha entre as ilhas, enquanto a lua aparece no horizonte. Veja esta paisagem na animação de demonstração.</string>
+</resources>
