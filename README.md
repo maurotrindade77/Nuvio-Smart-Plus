@@ -11,11 +11,11 @@ Aplicativo para Google TV e Android TV desenvolvido em Kotlin, Compose para TV e
 
 ## Compilar, assinar e distribuir pelo GitHub
 
-O workflow **Android TV ARMv7** compila a partir do commit no GitHub Actions com JDK 17, Android SDK 35 e Gradle Wrapper. Cada alteração em `feature/**` ou `main` executa os testes unitários e o lint e verifica o APK de release. As pré-releases são iniciadas por tags no formato `v*-tcl-test*`.
+O workflow **Android TV ARMv7** compila a partir do commit no GitHub Actions com JDK 17, Android SDK 35 e Gradle Wrapper. Cada alteração em `feature/**` ou `main` executa os testes unitários e o lint e verifica o APK de release. Inicie uma pré-release com uma tag `v*-tcl-test*` ou com uma branch `release/v*-tcl-test*`. Ao usar a branch de entrega, o Actions cria a tag depois de assinar e verificar o APK.
 
 No canal de teste, configure os segredos de repositório `SMART_PLUS_KEYSTORE_BASE64`, `SMART_PLUS_KEYSTORE_PASSWORD`, `SMART_PLUS_KEY_ALIAS` e `SMART_PLUS_KEY_PASSWORD` no GitHub Actions e a variável `SMART_PLUS_SIGNING_CERT_SHA256` com o SHA-256 do certificado de assinatura. Guarde o keystore e as senhas fora do repositório. O APK de demonstração anterior só pode receber atualização direta por um APK assinado com o mesmo certificado.
 
-Depois dos testes, associe a tag de teste ao commit verificado. O Actions assina o APK, confere o certificado e a ABI, compara o SHA-256 do arquivo enviado e publica a pré-release. [GitHub Actions](https://github.com/maurotrindade77/Nuvio-Smart-Plus/actions) · [Releases](https://github.com/maurotrindade77/Nuvio-Smart-Plus/releases)
+Depois dos testes, inicie a pré-release a partir do commit verificado. O Actions assina o APK, confere o certificado e a ABI, compara o SHA-256 do arquivo enviado e publica a pré-release. [GitHub Actions](https://github.com/maurotrindade77/Nuvio-Smart-Plus/actions) · [Releases](https://github.com/maurotrindade77/Nuvio-Smart-Plus/releases)
 
 ## Instalar e testar na TCL P755
 

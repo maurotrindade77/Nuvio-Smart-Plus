@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'feature/**'
+      - 'release/v*-tcl-test*'
     tags:
       - 'v*-tcl-test*'
 
@@ -15,7 +16,32 @@ concurrency:
   group: android-tv-${{ github.ref }}
 
 jobs:
+  signing-config:
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir a configuração da assinatura no Actions
+        shell: bash
+        env:
+          SMART_PLUS_KEYSTORE_BASE64: ${{ secrets.SMART_PLUS_KEYSTORE_BASE64 }}
+          SMART_PLUS_KEYSTORE_PASSWORD: ${{ secrets.SMART_PLUS_KEYSTORE_PASSWORD }}
+          SMART_PLUS_KEY_ALIAS: ${{ secrets.SMART_PLUS_KEY_ALIAS }}
+          SMART_PLUS_KEY_PASSWORD: ${{ secrets.SMART_PLUS_KEY_PASSWORD }}
+          SMART_PLUS_SIGNING_CERT_SHA256: ${{ vars.SMART_PLUS_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in SMART_PLUS_KEYSTORE_BASE64 SMART_PLUS_KEYSTORE_PASSWORD SMART_PLUS_KEY_ALIAS SMART_PLUS_KEY_PASSWORD SMART_PLUS_SIGNING_CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Falta configurar $name no GitHub Actions."
+              missing=1
+            fi
+          done
+          [[ "$missing" == 0 ]]
+
   build:
+    needs: signing-config
+    if: ${{ !cancelled() && (needs.signing-config.result == 'success' || needs.signing-config.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -40,7 +66,7 @@ jobs:
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
           python3 .github/scripts/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
         with:
           name: apk-unsigned-armv7
           path: app/build/outputs/apk/release/app-release-unsigned.apk
@@ -48,7 +74,7 @@ jobs:
           retention-days: 1
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -91,7 +117,8 @@ jobs:
           if [[ ! -x "$build_tools/apksigner" ]]; then
             sdkmanager "build-tools;35.0.0"
           fi
-          apk="Nuvio-Smart-Plus-${GITHUB_REF_NAME}-armeabi-v7a.apk"
+          tag="${GITHUB_REF_NAME#release/}"
+          apk="Nuvio-Smart-Plus-$tag-armeabi-v7a.apk"
           "$build_tools/zipalign" -f 4 app-release-unsigned.apk aligned.apk
           "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" aligned.apk
@@ -114,7 +141,11 @@ jobs:
           APK: ${{ steps.apk.outputs.file }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="${GITHUB_REF_NAME#release/}"
+          if [[ "$GITHUB_REF_TYPE" == branch ]] && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
+          fi
           git fetch --no-tags origin "refs/tags/$tag"
           [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]]
           if existing="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
