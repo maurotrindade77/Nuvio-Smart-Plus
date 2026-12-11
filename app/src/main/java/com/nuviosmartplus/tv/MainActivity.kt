@@ -54,11 +54,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 
-private val Ink = Color(0xFF101412)
-private val Panel = Color(0xFF202824)
-private val Paper = Color(0xFFF6F5EC)
-private val Muted = Color(0xFFBCC9BF)
-private val Mint = Color(0xFFD1F997)
+internal val Ink = Color(0xFF101412)
+internal val Panel = Color(0xFF202824)
+internal val Paper = Color(0xFFF6F5EC)
+internal val Muted = Color(0xFFBCC9BF)
+internal val Mint = Color(0xFFD1F997)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
                     onSurface = Paper,
                 ),
             ) {
-                SmartPlus()
+                NuvioExperience()
             }
         }
     }
@@ -98,12 +98,16 @@ private enum class DemoTitle(
 }
 
 @Composable
-private fun SmartPlus() {
+internal fun DemoExperience(onExit: () -> Unit) {
     var screen by rememberSaveable { mutableStateOf(Screen.Catalog) }
     var selected by rememberSaveable { mutableStateOf(DemoTitle.Aurora) }
 
-    BackHandler(screen != Screen.Catalog) {
-        screen = if (screen == Screen.Player) Screen.Details else Screen.Catalog
+    BackHandler {
+        when (screen) {
+            Screen.Player -> screen = Screen.Details
+            Screen.Details -> screen = Screen.Catalog
+            Screen.Catalog -> onExit()
+        }
     }
 
     when (screen) {
@@ -118,7 +122,7 @@ private fun SmartPlus() {
             onBack = { screen = Screen.Catalog },
         )
 
-        Screen.Player -> DemoPlayer(
+        Screen.Player -> SmartPlayer(
             title = stringResource(selected.title),
             onBack = { screen = Screen.Details },
         )
